@@ -1,0 +1,11 @@
+experimento,metodo,valor,semilla,segundos
+sin_moldeado,qlearning,,0,46.68008613586426
+sin_moldeado,qlearning,,1,47.21427607536316
+sin_moldeado,qlearning,,2,46.37798190116882
+sin_moldeado,qlearning,,3,46.757620096206665
+sin_moldeado,qlearning,,4,46.04094696044922
+sin_moldeado,double_dqn,,0,202.91389679908752
+sin_moldeado,double_dqn,,1,198.25139927864075
+sin_moldeado,double_dqn,,2,200.10579085350037
+sin_moldeado,double_dqn,,3,199.3146107196808
+sin_moldeado,double_dqn,,4,175.46534895896912

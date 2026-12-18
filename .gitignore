@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+memoria/*.aux
+memoria/*.log
+memoria/*.out
+.Rhistory
+CLAUDE.md
+GUIA_EXPOSICION.md

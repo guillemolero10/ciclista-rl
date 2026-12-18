@@ -1,0 +1,66 @@
+# Experimento principal: los 5 agentes en las mismas condiciones, 5 semillas.
+# Los hiperparámetros de Q-learning y Double DQN salen de los barridos.
+nombre: principal
+semillas: [0, 1, 2, 3, 4]
+guardar_modelos: true
+
+entorno:              # el ciclista (ver ciclista/entorno.py)
+  cp: 0.4                # umbral: fuerza que se aguanta sin gastar reserva
+  reserva_max: 36.0      # reserva W' (36 = unos 60 pasos a tope desde llena)
+  recuperacion: 0.5      # ritmo de recuperación al pedalear por debajo de cp
+  lambda_energia: 0.5    # peso del gasto de energía en la recompensa
+  max_pasos: 999         # truncamiento del episodio (el de MountainCarContinuous)
+
+entrenamiento:
+  pasos: 1000000         # presupuesto: el MISMO para todos los métodos
+  moldeado: 30           # escala del moldeado por potencial (0 = sin moldeado)
+  validar_cada: 25000    # cada cuántos pasos se valida (modo voraz)
+  episodios_validacion: 10
+  episodios_eval: 100    # evaluación final voraz con semillas 10000..10099
+
+metodos:
+  aleatorio:
+    agente: aleatorio
+  heuristico:
+    agente: heuristico
+  qlearning:
+    agente: qlearning
+    params:
+      bins_pos: 6               # rejilla_qlearning
+      bins_vel: 6
+      bins_reserva: 5
+      alpha: 0.2                # rejilla_qlearning
+      gamma: 0.99
+      eps_ini: 1.0
+      eps_fin: 0.01
+      pasos_decaimiento: 500000
+  dqn:                   # ablación: Double DQN sin el "double"
+    agente: dqn
+    params:
+      double: false
+      ocultas: 128
+      lr: 0.0005
+      gamma: 0.99
+      tam_lote: 64
+      tam_memoria: 50000
+      inicio_aprendizaje: 1000
+      frec_entreno: 4
+      frec_objetivo: 1000
+      eps_ini: 1.0
+      eps_fin: 0.05
+      pasos_decaimiento: 200000
+  double_dqn:
+    agente: dqn
+    params:
+      double: true
+      ocultas: 128
+      lr: 0.0005
+      gamma: 0.99
+      tam_lote: 64
+      tam_memoria: 50000
+      inicio_aprendizaje: 1000
+      frec_entreno: 4
+      frec_objetivo: 1000
+      eps_ini: 1.0
+      eps_fin: 0.05
+      pasos_decaimiento: 200000

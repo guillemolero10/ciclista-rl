@@ -1,0 +1,39 @@
+nombre: barrido_alpha
+semillas:
+- 0
+- 1
+- 2
+entorno:
+  cp: 0.4
+  reserva_max: 36.0
+  recuperacion: 0.5
+  lambda_energia: 0.5
+  max_pasos: 999
+entrenamiento:
+  pasos: 1000000
+  moldeado: 30
+  validar_cada: 25000
+  episodios_validacion: 10
+  episodios_eval: 100
+barrido:
+  metodo: qlearning
+  parametro: params.alpha
+  valores:
+  - 0.025
+  - 0.05
+  - 0.1
+  - 0.2
+  - 0.4
+  - 0.8
+metodos:
+  qlearning:
+    agente: qlearning
+    params:
+      bins_pos: 20
+      bins_vel: 20
+      bins_reserva: 5
+      alpha: 0.1
+      gamma: 0.99
+      eps_ini: 1.0
+      eps_fin: 0.01
+      pasos_decaimiento: 500000

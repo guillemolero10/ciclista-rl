@@ -1,0 +1,36 @@
+# Rejilla de hiperparámetros de Q-learning: alpha x número de casillas
+nombre: rejilla_qlearning
+semillas: [0, 1, 2]
+
+entorno:              # el ciclista (ver ciclista/entorno.py)
+  cp: 0.4                # umbral: fuerza que se aguanta sin gastar reserva
+  reserva_max: 36.0      # reserva W' (36 = unos 60 pasos a tope desde llena)
+  recuperacion: 0.5      # ritmo de recuperación al pedalear por debajo de cp
+  lambda_energia: 0.5    # peso del gasto de energía en la recompensa
+  max_pasos: 999         # truncamiento del episodio (el de MountainCarContinuous)
+
+entrenamiento:
+  pasos: 1000000         # presupuesto: el MISMO para todos los métodos
+  moldeado: 30           # escala del moldeado por potencial (0 = sin moldeado)
+  validar_cada: 25000    # cada cuántos pasos se valida (modo voraz)
+  episodios_validacion: 10
+  episodios_eval: 100    # evaluación final voraz con semillas 10000..10099
+
+rejilla:              # todas las combinaciones alpha x casillas (posición = velocidad)
+  metodo: qlearning
+  parametros:
+    params.alpha: [0.2, 0.4, 0.6, 0.8, 1.0]
+    params.bins_pos+params.bins_vel: [5, 6, 8, 10, 12]
+
+metodos:
+  qlearning:
+    agente: qlearning
+    params:
+      bins_pos: 20
+      bins_vel: 20
+      bins_reserva: 5
+      alpha: 0.1
+      gamma: 0.99
+      eps_ini: 1.0
+      eps_fin: 0.01
+      pasos_decaimiento: 500000

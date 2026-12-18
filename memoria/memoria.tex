@@ -1,0 +1,191 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-tabla,es-nodecimaldot]{babel}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{graphicx,booktabs,amsmath,float,caption}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlength{\parskip}{3pt}
+\setlength{\textfloatsep}{8pt}
+\graphicspath{{../figuras/}}
+\newcommand{\repo}{https://github.com/guillemolero10/ciclista-rl}
+
+\begin{document}
+
+% ------------------------------- PORTADA -------------------------------
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\large Introducción a la Inteligencia Artificial\par}
+{\large Trabajo de la asignatura · Proyecto de aprendizaje por refuerzo\par}
+\vspace{2.5cm}
+{\Huge\bfseries El ciclista que no se queda vacío\par}
+\vspace{0.6cm}
+{\Large Q-learning tabular frente a Double DQN en una subida con reserva de energía limitada\par}
+\vspace{3cm}
+{\Large Guillermo Molero\par}
+\vspace{0.8cm}
+{\large Repositorio: \url{\repo}\par}
+\vfill
+{\large Grado en Ciencia de Datos e Inteligencia Artificial\par Universidad Miguel Hernández · Curso 2026/27\par}
+\end{titlepage}
+
+% ------------------------------- 1 -------------------------------
+\section{Introducción}
+Soy un gran aficionado al ciclismo y, cada vez que salgo con la bicicleta, mi mayor problema es el mismo: no sé gestionar las subidas. Si empiezo un puerto demasiado fuerte, a mitad de subida me quedo sin fuerzas y pierdo mucho más tiempo del que había ganado; si salgo demasiado conservador, llego arriba con energía de sobra que ya no sirve para nada. Encontrar el ritmo óptimo es difícil porque el coste de un esfuerzo no se paga en el momento, sino más tarde. Eso lo convierte en un problema de decisión secuencial, justo el tipo de problema que resuelve el aprendizaje por refuerzo: lo que se gasta ahora condiciona lo que se podrá hacer después.
+
+En este trabajo construyo una versión mínima de ese problema sobre un entorno clásico, \texttt{MountainCarContinuous-v0}, al que añado una reserva de energía que se agota y se recupera. La pregunta es si un agente, sin que nadie le explique nada sobre ritmos, puede descubrir por sí solo cómo dosificar el esfuerzo.
+
+El objetivo es que un agente aprenda a llegar a la cima rápido \emph{sin quedarse vacío}. Se resuelve con dos métodos programados desde cero, Q-learning tabular (visto en clase) y Double DQN (no visto en clase), y se comparan con un agente aleatorio y con una regla fija que ignora la reserva. Además se estudia el efecto del moldeado de la recompensa y se hace una ablación de Double DQN frente a DQN.
+
+% ------------------------------- 2 -------------------------------
+\section{Entorno y formulación como MDP}
+El entorno es una capa (\emph{wrapper}) de Gymnasium~\cite{gym} sobre \texttt{MountainCarContinuous-v0}; la física del valle no se modifica. La capa añade:
+
+\textbf{Reserva de energía.} Inspirada en el modelo $W'_{bal}$ de fisiología del ciclismo~\cite{skiba}. Hay un umbral de fuerza sostenible $CP=0{,}4$. Si $|F|>CP$, la reserva $W$ baja $|F|-CP$ en ese paso; si $|F|<CP$, sube $0{,}5\,(CP-|F|)$. La reserva máxima es 36 (unos 60 pasos a fuerza máxima). Si $W=0$ («pájara»), la fuerza queda limitada a $\pm CP$.
+
+\textbf{MDP.}
+\begin{itemize}\setlength{\itemsep}{0pt}
+\item \emph{Estado:} $s=(x,\,v,\,W/W_{max})$, con $x\in[-1{,}2;\,0{,}6]$, $v\in[-0{,}07;\,0{,}07]$ y la reserva en $[0,1]$. La reserva forma parte del estado porque sin ella el problema no sería de Markov.
+\item \emph{Acciones:} cinco fuerzas, $F\in\{-1;\,-0{,}4;\,0;\,0{,}4;\,1\}$. Se discretiza la acción continua original porque los dos métodos necesitan un máximo sobre un conjunto finito de acciones. El valor $0{,}4$ coincide con $CP$: es la fuerza que ni gasta ni recupera.
+\item \emph{Transición:} determinista (física de MountainCar más la regla de la reserva). Solo es aleatoria la posición inicial, $x_0\sim U(-0{,}6;\,-0{,}4)$.
+\item \emph{Recompensa:} $r=-1-\lambda F^2$, con $\lambda=0{,}5$. El $-1$ premia llegar pronto y $-\lambda F^2$ penaliza el esfuerzo.
+\item \emph{Descuento:} $\gamma=0{,}99$.
+\item \emph{Fin del episodio:} alcanzar la cima ($x\ge 0{,}45$). \emph{Truncamiento:} 999 pasos. Al aprender, solo la cima se trata como estado terminal; en un truncamiento se sigue haciendo \emph{bootstrap} con el valor de $s'$.
+\end{itemize}
+
+% ------------------------------- 3 -------------------------------
+\section{Métodos}
+\textbf{Baselines.} (i) \emph{Aleatorio}: fuerza uniforme al azar. (ii) \emph{Heurístico}: fuerza máxima en el sentido de la velocidad, que es la forma clásica de resolver MountainCar bombeando energía, pero ignora la reserva.
+
+\textbf{Q-learning tabular.} El estado se discretiza en una rejilla uniforme de $6\times6\times5$ casillas (posición, velocidad, reserva) y se aplica la regla de Q-learning~\cite{sutton}
+$Q(s,a)\leftarrow Q(s,a)+\alpha\,[\,r+\gamma\max_{a'}Q(s',a')-Q(s,a)\,]$, con $\alpha=0{,}2$ y exploración $\varepsilon$-voraz ($\varepsilon$ decae linealmente de 1 a 0,01 en 500\,000 pasos). La tabla se inicializa a 0, que es un valor optimista porque todas las recompensas son negativas, y eso favorece la exploración. En evaluación voraz se ignoran las acciones nunca probadas en una casilla, que conservarían ese valor optimista sin haberlo merecido.
+
+\textbf{DQN.} Una red $3\to128\to128\to5$ (ReLU) aproxima $Q(s,\cdot)$, con entradas normalizadas. Se usan los componentes vistos en clase~\cite{mnih}: memoria de repetición (50\,000 transiciones, lotes de 64), red objetivo copiada cada 1000 pasos, pérdida de Huber, Adam (tasa $5\cdot10^{-4}$), una actualización cada 4 pasos y $\varepsilon$ de 1 a 0,05 en 200\,000 pasos.
+
+\textbf{Double DQN (no visto en clase).} En DQN el objetivo es $y=r+\gamma\max_{a'}Q_{\theta^-}(s',a')$: la red objetivo elige la acción y también la evalúa. Como el máximo de valores ruidosos está sesgado hacia arriba, DQN tiende a sobreestimar $Q$. Double DQN~\cite{vanhasselt} separa las dos tareas: la red \emph{online} elige y la red objetivo evalúa,
+\[ y = r+\gamma\,Q_{\theta^-}\!\big(s',\,\arg\max_{a'}Q_{\theta}(s',a')\big). \]
+En el código es un cambio de dos líneas (\texttt{ciclista/agentes.py}); con la opción \texttt{double: false} se obtiene DQN, lo que permite la ablación.
+
+\textbf{Moldeado de la recompensa.} La recompensa original apenas informa de si el agente progresa. Para aprender se usa moldeado por potencial~\cite{ng}: $r'=r+\gamma\Phi(s')-\Phi(s)$, con $\Phi$ proporcional a la energía mecánica del ciclista, $\tfrac12 v^2+0{,}0025\,\sin(3x)/3$, y $\Phi=0$ en la cima. Este tipo de moldeado no cambia la política óptima~\cite{ng}. Todas las métricas se calculan con la recompensa original.
+
+% ------------------------------- 4 -------------------------------
+\section{Diseño experimental}
+\textbf{Presupuesto y criterio de parada.} Fijado de antemano: 1\,000\,000 de pasos de entorno para todos los métodos. \textbf{Semillas.} Se fijan en Python, NumPy, PyTorch y el entorno; 5 semillas en la comparación final y 3 en los barridos. \textbf{Evaluación.} Separada del entrenamiento y siempre voraz ($\varepsilon=0$): cada 25\,000 pasos se valida con 10 episodios (semillas 20000+) y se conserva el mejor modelo; al terminar, ese modelo se evalúa con 100 episodios de test (semillas 10000+), no usados para elegir nada. Se da la media $\pm$ desviación típica entre semillas. \textbf{Métricas.} Retorno, tasa de éxito, pasos hasta la cima, energía ($\sum F^2$), pasos en pájara, eficiencia de muestras (pasos de entrenamiento hasta que la validación supera $-200$, umbral fijado antes de ver los resultados) y tiempo de entrenamiento. \textbf{Hardware.} Portátil Apple Silicon de 10 núcleos, solo CPU, 9 ejecuciones en paralelo. Cada experimento está descrito en un YAML y se reproduce con \texttt{reproducir.sh}.
+
+\textbf{Barridos} (figura~\ref{fig:barridos}). Para Q-learning se barrieron $\alpha$ (6 valores) y el número de casillas por eje (6 valores). Los mejores valores quedaron en el borde del intervalo, así que se añadió una rejilla $\alpha\times$casillas de $5\times5$ (figura~\ref{fig:rejilla}). Para Double DQN se barrieron la tasa de aprendizaje y el periodo de copia de la red objetivo (6 valores cada uno). También se barrió $\lambda$ (6 valores) para estudiar el efecto de la recompensa.
+
+% ------------------------------- 5 -------------------------------
+\section{Resultados}
+\textbf{Hiperparámetros.} En la rejilla (figura~\ref{fig:rejilla}) el mejor Q-learning es $\alpha=0{,}2$ con 6 casillas ($-100\pm2$). Los dos parámetros interactúan: con 20 casillas convenía $\alpha$ alto ($0{,}8$), y con casillas gruesas, bajo; elegirlos por separado habría dado $-135$. En Double DQN el resultado es estable para tasas entre $2{,}5\cdot10^{-4}$ y $4\cdot10^{-3}$ (salvo una semilla con $10^{-3}$) y para copias de la red objetivo cada 1000 pasos o más; copiarla con más frecuencia desestabiliza el aprendizaje.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.72\textwidth]{barridos.png}
+\caption{Barridos de un hiperparámetro. Con la red objetivo, 1000 y 5000 empatan ($-95{,}9$ y $-95{,}8$); se eligió 1000.}\label{fig:barridos}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.47\textwidth]{rejilla_qlearning.png}\hfill
+\includegraphics[width=0.50\textwidth]{moldeado.png}
+\caption{Izquierda: rejilla de hiperparámetros de Q-learning. Derecha: validación voraz con y sin moldeado de la recompensa.}\label{fig:rejilla}
+\end{figure}
+
+\textbf{Comparación final.} La figura~\ref{fig:curvas} muestra las curvas de aprendizaje y la tabla~\ref{tab:final}, la evaluación de test.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\textwidth]{curvas_aprendizaje.png}
+\caption{Curvas de aprendizaje (media $\pm$ d.t., 5 semillas). La línea de puntos es el umbral de $-200$.}\label{fig:curvas}
+\end{figure}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{lrrrrrrr}
+\toprule
+Método & Retorno & Éxito & Pasos a & Energía & Pasos en & Pasos de entren. & Tiempo \\
+ & & (\%) & la cima & ($\sum F^2$) & pájara & hasta $-200$ & (min) \\
+\midrule
+Aleatorio & $-1140{,}4\pm0{,}2$ & 0 & -- & 282,8 & 537,1 & -- & 0,2 \\
+Heurístico & $-152{,}3\pm0{,}0$ & 100 & 118 & 69,2 & 57,7 & -- & 0,1 \\
+Q-learning & $-101{,}8\pm3{,}5$ & 100 & 74 & 54,9 & 0,4 & 480\,000 & 0,7 \\
+DQN & $-95{,}5\pm0{,}4$ & 100 & 70 & 51,1 & 0,0 & 225\,000 & 4,8 \\
+Double DQN & $-95{,}7\pm0{,}9$ & 100 & 69 & 53,2 & 0,7 & 215\,000 & 4,6 \\
+\bottomrule
+\end{tabular}
+\caption{Evaluación voraz de test: 100 episodios por semilla, 5 semillas. La eficiencia de muestras es la media de las 5 semillas (todas alcanzan el umbral). El tiempo es por ejecución.}\label{tab:final}
+\end{table}
+
+Los tres agentes entrenados llegan siempre a la cima, unos 45 pasos antes que el heurístico y prácticamente sin entrar en pájara. La figura~\ref{fig:tray} muestra por qué: el heurístico empuja hacia la cima desde el principio, no llega, agota la reserva y completa una oscilación más con la fuerza limitada. Los agentes aprenden a retroceder primero, a pedalear a $CP$ en el fondo del valle (sin gastar reserva) y a guardar la fuerza máxima para la subida final, a la que llegan con un 10--25\,\% de reserva.
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.56\textwidth]{trayectorias.png}
+\caption{Una subida de cada agente desde la misma salida: posición, reserva y fuerza aplicada.}\label{fig:tray}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\textwidth]{politica_qlearning.png}
+\caption{Política voraz y $V(s)=\max_a Q(s,a)$ de Q-learning (semilla 0) sobre el plano posición--velocidad.}\label{fig:politica}
+\end{figure}
+
+% ------------------------------- 6 -------------------------------
+\section{Discusión y limitaciones}
+\textbf{Q-learning frente a Double DQN.} La red obtiene un retorno algo mejor ($-95{,}7$ frente a $-101{,}8$) y necesita menos de la mitad de pasos para superar el umbral, porque generaliza entre estados parecidos y reutiliza la experiencia con la memoria de repetición. A cambio, su entrenamiento es unas siete veces más largo. Que una tabla de $6\times6\times5$ quede tan cerca se explica porque el estado tiene solo tres dimensiones; la política tabular es, eso sí, más tosca (figura~\ref{fig:politica}) y más variable entre semillas.
+
+\textbf{DQN frente a Double DQN.} No hay diferencia medible. La sobreestimación que corrige Double DQN crece con el número de acciones y con el ruido de las estimaciones~\cite{vanhasselt}; aquí hay cinco acciones y la dinámica es determinista, así que el sesgo es pequeño y no altera qué acción es la mejor. La corrección funciona, pero en este problema no era necesaria.
+
+\textbf{Moldeado.} Sin moldeado, Double DQN alcanza el mismo retorno final ($-95{,}3\pm0{,}3$) unos 250\,000 pasos más tarde, y Q-learning empeora hasta $-145\pm33$ (figura~\ref{fig:rejilla}, derecha). Es coherente con la teoría: el moldeado por potencial acelera el aprendizaje sin cambiar la solución.
+
+\textbf{Peso de la energía.} Con $\lambda\le0{,}5$ el agente ahorra energía casi sin perder tiempo (figura~\ref{fig:lambda}, anexo). Con $\lambda\ge1$ aprende a no pedalear y agota el episodio ($-999$), aunque llegar le daría en torno a $-125$: durante la exploración pedalear resulta tan caro que el agente converge a ese óptimo local antes de descubrir la cima.
+
+\textbf{Qué no funcionó.} (i) En evaluación, Q-learning se atascaba en acciones nunca probadas por la inicialización optimista; se resolvió ignorándolas. (ii) En el barrido de la red objetivo, 250 y 500 daban resultados idénticos: la copia solo se comprobaba en los pasos con actualización (uno de cada cuatro), así que 250 equivalía a 500. Se corrigió y se repitió el barrido. (iii) Ajustar $\alpha$ y las casillas por separado llevaba a una mala elección.
+
+\textbf{Limitaciones.} Los barridos usan 3 semillas y varían un parámetro cada vez (salvo la rejilla), por lo que pueden quedar interacciones sin explorar en Double DQN. El modelo de reserva es una simplificación lineal del $W'_{bal}$ real y sus constantes se eligieron para que la reserva fuera escasa, no a partir de datos fisiológicos. Solo se discretizan cinco fuerzas; un método de acciones continuas podría dosificar mejor.
+
+% ------------------------------- 7 -------------------------------
+\section{Conclusiones}
+Tanto Q-learning tabular como Double DQN aprenden a subir la cuesta dosificando la reserva: llegan en unos 70 pasos frente a los 118 de la regla fija y sin sufrir la pájara. Double DQN es ligeramente mejor y más eficiente en muestras, pero más costoso en cómputo. El componente «double» no aporta mejora en este entorno, y el moldeado por potencial acelera el aprendizaje sin cambiar el resultado final. El diseño de la recompensa resultó decisivo: un peso excesivo de la energía lleva al agente a no moverse.
+
+% ------------------------------- 8 -------------------------------
+\section{Declaración de uso de IA}
+Para este trabajo se ha usado el asistente Claude (Anthropic), a través de Claude Code. \textbf{Para qué:} el asistente escribió el código (entorno, agentes, bucle de entrenamiento, lanzador de experimentos, figuras y vídeo) y ejecutó los experimentos en mi ordenador. La memoria la redacté yo; usé el asistente para contrastar mi versión, ordenar los apartados y pulir la redacción. \textbf{Mi papel:} el trabajo se hizo paso a paso; en cada uno el asistente me explicó qué proponía y por qué, y yo decidí si se seguía adelante (por ejemplo, corregir el error de la red objetivo, añadir la rejilla de Q-learning y fijar los hiperparámetros finales). \textbf{Qué he comprobado por mi cuenta:} he revisado el código y los resultados con una guía de estudio hasta poder explicar cada parte, y he comprobado que las cifras de esta memoria coinciden con los CSV del repositorio.
+
+% ------------------------------- REFERENCIAS -------------------------------
+\begin{thebibliography}{9}\small
+\bibitem{vanhasselt} H. van Hasselt, A. Guez y D. Silver. «Deep Reinforcement Learning with Double Q-learning». \emph{AAAI}, 2016.
+\bibitem{mnih} V. Mnih et al. «Human-level control through deep reinforcement learning». \emph{Nature}, 518, 2015.
+\bibitem{ng} A. Y. Ng, D. Harada y S. Russell. «Policy invariance under reward transformations: theory and application to reward shaping». \emph{ICML}, 1999.
+\bibitem{skiba} P. F. Skiba et al. «Modeling the expenditure and reconstitution of work capacity above critical power». \emph{Medicine \& Science in Sports \& Exercise}, 44(8), 2012.
+\bibitem{sutton} R. S. Sutton y A. G. Barto. \emph{Reinforcement Learning: An Introduction}, 2.ª ed. MIT Press, 2018.
+\bibitem{gym} M. Towers et al. «Gymnasium: A Standard Interface for Reinforcement Learning Environments». arXiv:2407.17032, 2024.
+\end{thebibliography}
+
+% ------------------------------- ANEXO -------------------------------
+\appendix
+\section{Figuras y tablas adicionales}
+\begin{figure}[H]\centering
+\includegraphics[width=0.8\textwidth]{estilos_lambda.png}
+\caption{Efecto del peso de la energía $\lambda$ en Double DQN (solo valores con los que el agente llega a la cima en el panel izquierdo).}\label{fig:lambda}
+\end{figure}
+\begin{table}[H]\centering\small
+\begin{tabular}{ll}
+\toprule
+\multicolumn{2}{l}{\textbf{Q-learning}}\\
+Casillas (posición, velocidad, reserva) & 6, 6, 5 \\
+$\alpha$, $\gamma$ & 0,2; 0,99 \\
+$\varepsilon$ & de 1 a 0,01, lineal en 500\,000 pasos \\
+\midrule
+\multicolumn{2}{l}{\textbf{DQN y Double DQN}}\\
+Red & 3--128--128--5, ReLU \\
+Optimizador, tasa, pérdida & Adam; $5\cdot10^{-4}$; Huber (gradiente recortado a norma 10) \\
+Memoria, lote, inicio & 50\,000; 64; 1000 pasos \\
+Actualización / copia de red objetivo & cada 4 pasos / cada 1000 pasos \\
+$\gamma$, $\varepsilon$ & 0,99; de 1 a 0,05, lineal en 200\,000 pasos \\
+\midrule
+\multicolumn{2}{l}{\textbf{Común}}\\
+Presupuesto, moldeado & 1\,000\,000 de pasos; escala 30 \\
+\bottomrule
+\end{tabular}
+\caption{Hiperparámetros de la comparación final (\texttt{configs/principal.yaml}).}
+\end{table}
+
+\end{document}

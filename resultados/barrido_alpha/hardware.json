@@ -1,0 +1,7 @@
+{
+  "maquina": "macOS-15.6-arm64-arm-64bit",
+  "procesador": "arm",
+  "nucleos": 10,
+  "procesos": 9,
+  "minutos_totales": 3.0
+}

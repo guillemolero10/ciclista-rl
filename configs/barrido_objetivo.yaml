@@ -1,0 +1,39 @@
+# Barrido de hiperparámetros: params.frec_objetivo
+nombre: barrido_objetivo
+semillas: [0, 1, 2]
+
+entorno:              # el ciclista (ver ciclista/entorno.py)
+  cp: 0.4                # umbral: fuerza que se aguanta sin gastar reserva
+  reserva_max: 36.0      # reserva W' (36 = unos 60 pasos a tope desde llena)
+  recuperacion: 0.5      # ritmo de recuperación al pedalear por debajo de cp
+  lambda_energia: 0.5    # peso del gasto de energía en la recompensa
+  max_pasos: 999         # truncamiento del episodio (el de MountainCarContinuous)
+
+entrenamiento:
+  pasos: 1000000         # presupuesto: el MISMO para todos los métodos
+  moldeado: 30           # escala del moldeado por potencial (0 = sin moldeado)
+  validar_cada: 25000    # cada cuántos pasos se valida (modo voraz)
+  episodios_validacion: 10
+  episodios_eval: 100    # evaluación final voraz con semillas 10000..10099
+
+barrido:
+  metodo: double_dqn
+  parametro: params.frec_objetivo
+  valores: [100, 250, 500, 1000, 2500, 5000]
+
+metodos:
+  double_dqn:
+    agente: dqn
+    params:
+      double: true
+      ocultas: 128
+      lr: 0.0005
+      gamma: 0.99
+      tam_lote: 64
+      tam_memoria: 50000
+      inicio_aprendizaje: 1000
+      frec_entreno: 4
+      frec_objetivo: 1000
+      eps_ini: 1.0
+      eps_fin: 0.05
+      pasos_decaimiento: 200000
